@@ -1,0 +1,91 @@
+# Example stack: Ollama + LiteLLM + Open WebUI + Fulcrum on one GPU server.
+# Put this file, examples/litellm-config.yaml (as litellm/config.yaml) and a .env
+# (see .env.example) in /srv/ai, then: docker compose up -d
+#
+# Fulcrum must reach the Docker socket and the stack directory: it reads container
+# state and logs, restarts services and rewrites the Ollama slot/context settings.
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    restart: unless-stopped
+    gpus: all
+    ports:
+      - "127.0.0.1:11434:11434"   # local only; users go through LiteLLM
+    volumes:
+      - /srv/ai/ollama:/root/.ollama
+    environment:
+      - OLLAMA_KEEP_ALIVE=-1          # keep the model on the GPU
+      - OLLAMA_NUM_PARALLEL=4         # slots  - Fulcrum's Model page edits these two lines
+      - OLLAMA_CONTEXT_LENGTH=32768   # context per slot
+      - OLLAMA_FLASH_ATTENTION=1
+      - OLLAMA_KV_CACHE_TYPE=q8_0
+      - OLLAMA_MAX_LOADED_MODELS=1
+
+  litellm-db:
+    image: postgres:16
+    container_name: litellm-db
+    restart: unless-stopped
+    volumes:
+      - /srv/ai/litellm-db:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_USER=litellm
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=litellm
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U litellm"]
+      interval: 5s
+      retries: 10
+
+  litellm:
+    image: ghcr.io/berriai/litellm:main-stable
+    container_name: litellm
+    restart: unless-stopped
+    depends_on:
+      litellm-db:
+        condition: service_healthy
+    ports:
+      - "4000:4000"   # OpenAI / Anthropic compatible API with per-user virtual keys
+    volumes:
+      - /srv/ai/litellm/config.yaml:/app/config.yaml:ro
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    environment:
+      - DATABASE_URL=postgresql://litellm:${POSTGRES_PASSWORD}@litellm-db:5432/litellm
+      - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY}
+      - LITELLM_SALT_KEY=${LITELLM_SALT_KEY}
+      - STORE_MODEL_IN_DB=False
+      - LITELLM_TELEMETRY=False
+
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: open-webui
+    restart: unless-stopped
+    depends_on:
+      - litellm
+    ports:
+      - "3000:8080"
+    volumes:
+      - /srv/ai/openwebui:/app/backend/data
+    environment:
+      - OPENAI_API_BASE_URL=http://litellm:4000/v1
+      - OPENAI_API_KEY=${OPENWEBUI_LITELLM_KEY}   # a LiteLLM key with alias "open-webui"
+      - ENABLE_OLLAMA_API=false
+      - DEFAULT_USER_ROLE=pending                 # approve sign-ups from Fulcrum
+      - ENABLE_FORWARD_USER_INFO_HEADERS=true     # per-person usage for web chat
+
+  fulcrum:
+    build: ./fulcrum          # git clone https://github.com/muammer-yesilyagci/fulcrum /srv/ai/fulcrum
+    container_name: fulcrum
+    restart: unless-stopped
+    gpus: all                 # only for nvidia-smi; uses no GPU memory
+    depends_on:
+      - litellm
+    ports:
+      - "8090:8090"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /srv/ai:/srv/ai                 # compose file + LiteLLM config
+      - /srv/ai/openwebui:/webui        # Open WebUI database (sign-up approvals)
+      - /srv/ai/fulcrum-data:/data      # Fulcrum's own SQLite database
+    env_file: .env

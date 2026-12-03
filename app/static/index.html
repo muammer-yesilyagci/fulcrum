@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fulcrum</title>
+<script>
+  // theme: apply before the page renders (avoid a white flash)
+  (function () {
+    var p = localStorage.getItem("fulcrum-theme"); document.documentElement.dataset.theme = p || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    var l = localStorage.getItem("fulcrum-lang") || (/^tr/i.test(navigator.language || "") ? "tr" : "en"); if (l === "en") document.documentElement.lang = "en"; })();
+</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Crect width='26' height='26' rx='6' fill='%23111827'/%3E%3Crect x='4' y='7.6' width='18' height='3' rx='0.6' fill='white'/%3E%3Cpath d='M13 12.2L19 21H7Z' fill='%234ea1f3'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app.css?v=1.6.0">
+</head>
+<body>
+<div id="login" class="login" hidden>
+  <form id="login-form" class="card login-card">
+    <div class="login-tools">
+      <div class="seg mini" role="group" data-i18n-label="Dil" aria-label="Dil"><button type="button" data-lang="tr">TR</button><button type="button" data-lang="en">EN</button></div>
+      <button class="btn icon-btn" type="button" data-theme-btn></button>
+    </div>
+    <div class="brand"><svg class="brand-mark" width="30" height="30" viewBox="0 0 26 26" aria-hidden="true"><rect class="tile" width="26" height="26" rx="6"></rect><rect x="5" y="8.2" width="16" height="2.5" rx="0.5" fill="#fff"></rect><path d="M13 12.3L18 19.8H8Z" fill="#4ea1f3"></path></svg><b>Fulcrum</b></div>
+    <label><span data-i18n="Kullanıcı adı">Kullanıcı adı</span><input name="user" autocomplete="username" required></label>
+    <label><span data-i18n="Şifre">Şifre</span><input name="password" type="password" autocomplete="current-password" required></label>
+    <p id="login-err" class="err" role="alert"></p>
+    <button class="btn primary" type="submit" data-i18n="Giriş yap">Giriş yap</button>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="brand" href="#canli"><svg class="brand-mark" width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect class="tile" width="26" height="26" rx="6"></rect><rect x="5" y="8.2" width="16" height="2.5" rx="0.5" fill="#fff"></rect><path d="M13 12.3L18 19.8H8Z" fill="#4ea1f3"></path></svg><b>Fulcrum</b></a>
+      <nav aria-label="Ana menü" data-i18n-label="Ana menü" id="nav">
+        <a href="#canli" data-i18n="Canlı Durum">Canlı Durum</a>
+        <a href="#kullanim"><span data-i18n="Kullanım">Kullanım</span></a>
+        <a href="#kullanicilar"><span data-i18n="Kullanıcılar">Kullanıcılar</span><span id="nav-badge" class="badge" hidden></span></a>
+        <a href="#servisler" data-i18n="Servisler">Servisler</a>
+        <a href="#test" data-i18n="Test">Test</a>
+        <a href="#rapor" data-i18n="Rapor">Rapor</a>
+      </nav>
+      <span id="health" class="health"><span class="dot"></span><span>…</span></span>
+      <div class="tools">
+        <div class="seg mini" role="group" data-i18n-label="Dil" aria-label="Dil"><button type="button" data-lang="tr">TR</button><button type="button" data-lang="en">EN</button></div>
+        <button class="btn icon-btn" type="button" data-theme-btn></button>
+        <button id="logout" class="btn ghost sm" type="button" data-i18n="Çıkış yap">Çıkış yap</button>
+      </div>
+    </div>
+  </header>
+  <main id="view" class="wrap main" tabindex="-1"></main>
+  <footer class="wrap foot">Fulcrum · LLM operations <span id="ver"></span></footer>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<dialog id="dlg"><form method="dialog" id="dlg-form"><h3 id="dlg-title"></h3><div id="dlg-body"></div>
+  <div class="dlg-actions"><button class="btn ghost" value="cancel" type="submit" data-i18n="Vazgeç">Vazgeç</button><button class="btn primary" value="ok" id="dlg-ok" type="submit">Tamam</button></div></form></dialog>
+
+<script src="/static/i18n.js?v=1.6.0"></script>
+<script src="/static/app.js?v=1.6.0"></script>
+</body>
+</html>
