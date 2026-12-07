@@ -43,7 +43,7 @@ const I18N = {
     "{k} dakikada sıra oluştu (en fazla {q} istek)": "queue formed in {k} minutes (up to {q} requests)", "sıra oluşmadı": "no queue formed",
     "ayrıntı için sütunların üzerine gelin": "hover over the columns for details", "Sırada bekleyen": "Queued",
     "Slotlar": "Slots", "Aktif ve servisler": "Active and services", "Son 5 dakikada aktif": "Active in the last 5 minutes",
-    "Son istekler": "Recent requests", "Saat": "Time", "Kullanıcı": "User", "Araç": "Tool", "Giriş": "Input", "Çıkış": "Output",
+    "Son istekler": "Recent requests", "Saat": "Time", "Tarih ve saat": "Date and time", "Kullanıcı": "User", "Araç": "Tool", "Giriş": "Input", "Çıkış": "Output",
     "Süre": "Duration", "Durum": "Status",
     "Model şu an <em>erişilemiyor.</em>": "The model is <em>unreachable.</em>",
     "Sunucu boşta, tüm slotlar hazır.": "Server is idle, all slots ready.",

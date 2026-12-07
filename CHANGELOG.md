@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1 — 2026-12-07
+
+- Recent requests show the date together with the time
+
 ## 1.6.0 — 2026-12-03
 
 First public release.

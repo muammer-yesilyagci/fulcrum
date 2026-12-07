@@ -40,7 +40,7 @@ const dur = (s) => {
   if (h < 48) return h + " " + t("sa") + " " + Math.floor((s % 3600) / 60) + " " + t("dk");
   return Math.floor(h / 24) + " " + t("gün") + " " + (h % 24) + " " + t("sa");
 };
-const hm = (iso) => new Date(iso).toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const hm = (iso) => new Date(iso).toLocaleString(LOC(), { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const dateShort = (iso) => new Date(iso).toLocaleString(LOC(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const ago = (iso) => {
   if (!iso) return t("hiç");
@@ -248,7 +248,7 @@ function viewLive(root) {
       </section>
     </div>
     <section class="card" aria-label="${esc(t("Son istekler"))}"><div class="head-row"><h2>${esc(t("Son istekler"))}<span class="mute h-sub" id="rc-model"></span>${ib("recent")}</h2><a href="#kullanim">${esc(t("Kullanım"))} →</a></div>
-      <div class="scroll"><table><thead><tr><th>${esc(t("Saat"))}</th><th>${esc(t("Kullanıcı"))}</th><th>${esc(t("Araç"))}</th><th>${esc(t("Model"))}</th><th class="r">${esc(t("Giriş"))}</th><th class="r">${esc(t("Çıkış"))}</th><th class="r">${esc(t("Süre"))}</th><th>${esc(t("Durum"))}</th></tr></thead><tbody id="recent"></tbody></table></div></section>`;
+      <div class="scroll"><table><thead><tr><th>${esc(t("Tarih ve saat"))}</th><th>${esc(t("Kullanıcı"))}</th><th>${esc(t("Araç"))}</th><th>${esc(t("Model"))}</th><th class="r">${esc(t("Giriş"))}</th><th class="r">${esc(t("Çıkış"))}</th><th class="r">${esc(t("Süre"))}</th><th>${esc(t("Durum"))}</th></tr></thead><tbody id="recent"></tbody></table></div></section>`;
   every(2000, async () => { try { const l = await get("/api/live"); showHealth(l); renderLive(l); } catch (e) { /* temporary */ } });
   every(10000, async () => { try { await loadExtra(); } catch (e) { /* temporary */ } });
 }
@@ -499,7 +499,7 @@ function renderLiveExtra(x) {
     const ok = s.status === "running" && (!s.health || s.health === "healthy");
     return `<div class="svc"><span class="dot" style="background:${ok ? "var(--good)" : "var(--bad)"}"></span><div style="flex:1"><div class="nm">${esc(svcName(s.name))}</div><div class="mute" style="font-size:12px">${esc(s.status === "running" ? t("çalışıyor") + " · " + dur(s.uptime_s) : s.status)}</div></div></div>`;
   }).join("");
-  $("#recent").innerHTML = (x.recent || []).map((r) => `<tr><td class="mono mute">${hm(r.t)}</td><td>${esc(tx(r.name))}${r.ip ? `<div class="rsub">${esc([r.host, r.ip].filter(Boolean).join(" · "))}${r.guess ? ` · ${esc(t("muhtemelen {e}", { e: r.guess }))}` : ""}</div>` : ""}</td><td class="mute">${esc(tx(r.tool))}</td><td class="mute">${esc(r.model || "—")}</td>
+  $("#recent").innerHTML = (x.recent || []).map((r) => `<tr><td class="mono mute" style="white-space:nowrap">${hm(r.t)}</td><td>${esc(tx(r.name))}${r.ip ? `<div class="rsub">${esc([r.host, r.ip].filter(Boolean).join(" · "))}${r.guess ? ` · ${esc(t("muhtemelen {e}", { e: r.guess }))}` : ""}</div>` : ""}</td><td class="mute">${esc(tx(r.tool))}</td><td class="mute">${esc(r.model || "—")}</td>
     <td class="r mono">${tok(r.pin)}</td><td class="r mono">${tok(r.pout)}</td><td class="r mono">${r.ms != null ? dur(r.ms / 1000) : "—"}</td>
     <td>${r.status === "success" ? `<span class="pill">${esc(t("Tamam"))}</span>` : `<span class="pill ${r.limited ? "warn" : "bad"}" title="${esc(r.err)}">${esc(r.limited ? t("Limit") : t("Hata"))}</span>${r.reason ? `<div class="rsub">${esc(tx(r.reason))}</div>` : ""}`}</td></tr>`).join("") || `<tr><td colspan="8" class="empty">${esc(t("Henüz istek yok."))}</td></tr>`;
 }
