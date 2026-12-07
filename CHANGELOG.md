@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.4 — 2026-12-07
+
+- Skill approvals send LiteLLM's public host, so download links of published skills no longer point to the internal Docker name
+
+## 1.6.3 — 2026-12-07
+
+- Review Skills Hub submissions in the panel: description, file list and contents (scripts flagged), then approve and publish or reject with a reason; every decision goes to the audit log
+
+## 1.6.2 — 2026-12-07
+
+- Skills Hub submissions waiting for an admin review appear under *Needs attention*, with a link to the LiteLLM UI
+
 ## 1.6.1 — 2026-12-07
 
 - Recent requests show the date together with the time

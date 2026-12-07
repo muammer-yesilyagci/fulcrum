@@ -307,3 +307,29 @@ general_settings:
 """
     assert logic.key_envs(cfg) == {"http://10.0.0.1:8100/v1": "B_KEY", "http://10.0.0.2:9/v1": "C_KEY"}
     assert logic.parse_env("# x\nA=1\n\nB='iki'\nC=\nbozuk\n") == {"A": "1", "B": "iki", "C": ""}
+
+
+def _zip(files):
+    import io
+    import zipfile
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        for n, d in files.items():
+            z.writestr(n, d)
+    return b.getvalue()
+
+
+def test_archive_files_lists_skill_first_and_reads_text():
+    out = logic.archive_files(_zip({"a/references/x.md": "ref", "a/SKILL.md": "# Skill", "a/run.sh": "echo hi",
+                                    "a/logo.png": b"\x89PNG"}))
+    assert out[0]["name"] == "a/SKILL.md" and out[0]["text"] == "# Skill"
+    by = {f["name"]: f for f in out}
+    assert by["a/run.sh"]["text"] == "echo hi"
+    assert by["a/logo.png"]["text"] is None and by["a/logo.png"]["note"] == "binary"
+
+
+def test_archive_files_caps_size_and_handles_bad_input():
+    out = logic.archive_files(_zip({"big.md": "x" * 300}), max_file=100)
+    assert out[0]["note"] == "large" and out[0]["text"] is None
+    assert logic.archive_files(b"not a zip")[0]["note"] == "bad"
+    assert logic.archive_files(b"") == []

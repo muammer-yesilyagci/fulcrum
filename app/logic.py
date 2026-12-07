@@ -477,3 +477,45 @@ def check_models(selected, known):
     if bad:
         raise ValueError("Bilinmeyen model: " + str(bad[0])[:60])
     return [m for m in known if m in selected]
+
+
+# --- Skills Hub archives -------------------------------------------------------
+TEXT_SUFFIXES = (".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".py", ".sh", ".ps1", ".js", ".ts", ".mjs",
+                 ".cjs", ".html", ".css", ".xml", ".csv", ".ini", ".cfg", ".sql", ".rb", ".go", ".rs", ".bat", ".cmd")
+
+
+def archive_files(content, max_files=300, max_file=200_000, max_total=1_000_000):
+    """List a skill archive (zip) for review: every entry with its size, text of readable files.
+    Sizes come from the zip directory and reads are capped, so a crafted archive cannot exhaust memory."""
+    import io
+    import zipfile
+    if not content:
+        return []
+    try:
+        z = zipfile.ZipFile(io.BytesIO(content))
+    except zipfile.BadZipFile:
+        return [{"name": "(geçersiz arşiv)", "size": len(content), "text": None, "note": "bad"}]
+    out, total = [], 0
+    entries = [i for i in z.infolist() if not i.is_dir()]
+    entries.sort(key=lambda i: (not i.filename.endswith("SKILL.md"), i.filename))
+    for i in entries[:max_files]:
+        f = {"name": i.filename, "size": i.file_size, "text": None, "note": None}
+        exe = (i.external_attr >> 16) & 0o111
+        if exe:
+            f["note"] = "exec"
+        if not i.filename.lower().endswith(TEXT_SUFFIXES) and "." in i.filename.rsplit("/", 1)[-1]:
+            f["note"] = f["note"] or "binary"
+        elif i.file_size > max_file or total + i.file_size > max_total:
+            f["note"] = "large"
+        else:
+            with z.open(i) as fh:
+                raw = fh.read(max_file + 1)
+            total += len(raw)
+            try:
+                f["text"] = raw[:max_file].decode("utf-8")
+            except UnicodeDecodeError:
+                f["note"] = "binary"
+        out.append(f)
+    if len(entries) > max_files:
+        out.append({"name": "… +%d" % (len(entries) - max_files), "size": 0, "text": None, "note": "more"})
+    return out

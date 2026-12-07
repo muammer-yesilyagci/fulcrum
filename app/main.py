@@ -1,5 +1,6 @@
 """Fulcrum - FastAPI application."""
 import json
+import re
 import time
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from . import jobs, litellm, logic, models, pricing, sources, store
 from .config import settings
 
-VERSION = "1.6.1"
+VERSION = "1.6.4"
 STATIC = Path(__file__).parent / "static"
 
 app = FastAPI(title="Fulcrum", docs_url=None, redoc_url=None, openapi_url=None)
@@ -255,6 +256,36 @@ def approve(user_id: str, u=Depends(writer)):
 @app.post("/api/webui/{user_id}/reject")
 def reject(user_id: str, u=Depends(writer)):
     return _do(u, "webui-reject", user_id, lambda: sources.webui_delete_pending(user_id))
+
+
+def _skill_id(submission_id):
+    if not re.fullmatch(r"[A-Za-z0-9-]{1,64}", submission_id):
+        raise HTTPException(400, "Geçersiz talep")
+    return submission_id
+
+
+@app.get("/api/skills/{submission_id}")
+def skill_detail(submission_id: str, u=Depends(user)):
+    try:
+        return litellm.skill_detail(_skill_id(submission_id))
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+
+
+@app.post("/api/skills/{submission_id}/approve")
+async def skill_approve(submission_id: str, request: Request, u=Depends(writer)):
+    sid = _skill_id(submission_id)
+    name = (await request.json()).get("name") or sid
+    return _do(u, "skill-approve", name, lambda: litellm.skill_review(sid, True))
+
+
+@app.post("/api/skills/{submission_id}/reject")
+async def skill_reject(submission_id: str, request: Request, u=Depends(writer)):
+    sid = _skill_id(submission_id)
+    body = await request.json()
+    reason = (body.get("reason") or "").strip()[:500] or None
+    return _do(u, "skill-reject", "%s%s" % (body.get("name") or sid, " · " + reason if reason else ""),
+               lambda: litellm.skill_review(sid, False, reason))
 
 
 # --- services and model ------------------------------------------------------------------

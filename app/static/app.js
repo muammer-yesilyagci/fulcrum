@@ -598,12 +598,13 @@ async function loadUsers(auto) {
   if (d.models) MODELS = d.models;
   const badge = $("#nav-badge"); const nAttn = d.attention.length + d.webui.filter((w) => w.role === "pending").length;
   badge.hidden = !nAttn; badge.textContent = nAttn;
-  const tags = { quota: [t("KOTA"), "bad"], unused: [t("KULLANILMIYOR"), ""], invite: [t("DAVET"), "acc"] };
+  const tags = { quota: [t("KOTA"), "bad"], unused: [t("KULLANILMIYOR"), ""], invite: [t("DAVET"), "acc"], skill: [t("SKILL"), "warn"] };
   $("#attn").innerHTML = d.attention.length ? `<section class="card"><div class="head-row"><h2>${esc(t("Dikkat gerektirenler"))} <span class="pill warn mono">${d.attention.length}</span>${ib("attention")}</h2></div>
     ${d.attention.map((a, i) => {
       let title, det, btn;
       if (a.type === "quota") { title = t("{u} · {k}: aylık kotanın {p} kadarı kullanıldı", { u: a.user, k: a.alias, p: P(a.pct) }); det = `${a.spend_m}M / ${a.budget_m}M token${a.reset ? " · " + t("yenilenme") + " " + new Date(a.reset).toLocaleDateString(LOC()) : ""}`; btn = t("Kotayı artır"); }
       else if (a.type === "unused") { title = a.never ? t("{u} · {k} anahtarı {d} gündür hiç kullanılmadı", { u: a.user, k: a.alias, d: a.days }) : t("{u} · {k} anahtarı {d} gündür kullanılmadı", { u: a.user, k: a.alias, d: a.days }); det = t("Gereksizse silin; kişi yeni anahtarı kendisi oluşturabilir."); btn = t("Anahtarı sil"); }
+      else if (a.type === "skill") { title = t("{u}: {n} skill'i onay bekliyor", { u: a.user, n: a.name }); det = t("LiteLLM Skills Hub'da yönetici onayı gerekiyor.") + " · " + ago(a.created); btn = t("İncele"); }
       else { title = a.expired ? t("{u} davetinin süresi doldu", { u: a.user }) : t("{u} daveti {h} saat içinde doluyor", { u: a.user, h: Math.max(0, Math.round(a.days_left * 24)) }); det = t("Davet linki henüz kullanılmadı."); btn = t("Daveti yenile"); }
       const [tg, c] = tags[a.type];
       return `<div class="attn"><span class="tag pill ${c}">${esc(tg)}${a.type === "quota" ? " " + P(a.pct) : ""}</span><div style="flex:1 1 320px"><div style="font-weight:700">${esc(title)}</div><div class="mute" style="font-size:12px">${esc(det)}</div></div><button class="btn" data-attn="${i}" type="button">${esc(btn)}</button></div>`;
@@ -733,7 +734,29 @@ async function attnAction(a) {
       <span class="inline unl"><input type="checkbox" data-unl name="unl"> ${esc(t("Sınırsız"))}</span></label>`, t("Kaydet"));
     if (v && (v.unl || +v.b > 0) && (await act(() => post(`/api/keys/${a.key}/budget`, { budget_m: budgetOf(v.unl, v.b) }), t("Kota güncellendi")))) loadUsers();
   } else if (a.type === "unused") deleteKey(a.key, a.alias);
+  else if (a.type === "skill") skillReview(a);
   else renewInvite(a.user_id, a.user);
+}
+
+async function skillReview(a) {
+  let d;
+  try { d = await get(`/api/skills/${encodeURIComponent(a.id)}`); } catch (e) { return toast(e.message, true); }
+  const notes = { exec: t("çalıştırılabilir"), binary: t("ikili dosya, gösterilmiyor"), large: t("büyük, gösterilmiyor"), bad: t("arşiv açılamadı"), more: "" };
+  const files = d.files.map((f, i) => `<details class="sk-file"${i === 0 ? " open" : ""}><summary><span class="mono">${esc(f.name)}</span> <span class="mute">${f.size ? esc(f.size < 1024 ? f.size + " B" : (f.size / 1024).toFixed(1) + " KB") : ""}${f.note && notes[f.note] ? " · " + esc(notes[f.note]) : ""}</span></summary>${f.text != null ? `<pre class="sk-pre">${esc(f.text)}</pre>` : ""}</details>`).join("");
+  const scripts = d.files.filter((f) => f.note === "exec" || /\.(sh|py|ps1|js|ts|mjs|cjs|bat|cmd|rb|go|rs)$/i.test(f.name)).length;
+  const dlg = $("#dlg"); dlg.classList.add("wide");
+  const v = await ask(t("Skill talebi: {n}", { n: d.name }), `
+    <p style="margin:0 0 6px"><b>${esc(d.user)}</b> · ${esc(ago(d.created))}${d.version ? " · v" + esc(d.version) : ""} · ${esc(d.operation === "create" ? t("yeni skill") : t("güncelleme"))}</p>
+    <p class="mute" style="margin:0 0 10px">${esc(d.description)}</p>
+    ${scripts ? `<p class="sk-warn">${esc(t("Bu skill {n} betik dosyası içeriyor. Onaylamadan önce içeriğini okuyun.", { n: scripts }))}</p>` : ""}
+    <div class="sk-files">${files || `<p class="mute">${esc(t("Arşivde dosya yok."))}</p>`}</div>
+    <label>${esc(t("Karar"))}<select name="d" required><option value="">${esc(t("Seçin…"))}</option><option value="approve">${esc(t("Onayla ve yayınla"))}</option><option value="reject">${esc(t("Reddet"))}</option></select></label>
+    <label>${esc(t("Ret gerekçesi (isteğe bağlı, gönderen kişi görür)"))}<textarea name="reason" rows="2" maxlength="500"></textarea></label>
+    <p class="mute" style="font-size:12px;margin:6px 0 0"><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(t("LiteLLM'de aç"))} ↗</a></p>`, t("Kararı uygula"));
+  dlg.classList.remove("wide");
+  if (!v || !v.d) return;
+  const ok = v.d === "approve";
+  if (await act(() => post(`/api/skills/${encodeURIComponent(a.id)}/${ok ? "approve" : "reject"}`, { name: d.name, reason: ok ? "" : v.reason }), ok ? t("Skill onaylandı ve yayınlandı") : t("Skill reddedildi"))) loadUsers();
 }
 
 async function inviteFlow() {

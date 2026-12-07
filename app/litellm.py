@@ -1,6 +1,7 @@
 """LiteLLM: usage logs (Postgres, read-only queries) and the management API (master key)."""
 import datetime as dt
 import ipaddress
+import json
 import socket
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -338,6 +339,51 @@ def _key_out(k):
             "quota_pct": round(100 * (k["spend"] or 0) / tokens_m) if tokens_m else None}
 
 
+def pending_skills():
+    """Skills Hub submissions waiting for an admin review (LiteLLM 1.111+; empty on older versions)."""
+    try:
+        rows = _q("""select s.id, s.plugin_name, s.operation, s.created_at, coalesce(u.user_email, s.submitted_by) as who
+                     from "LiteLLM_SkillSubmission" s left join "LiteLLM_UserTable" u on u.user_id = s.submitted_by
+                     where s.status = 'pending_review' order by s.created_at""")
+    except psycopg.errors.UndefinedTable:
+        return []
+    return [{"type": "skill", "id": r["id"], "name": r["plugin_name"], "operation": r["operation"], "user": r["who"],
+             "created": r["created_at"].replace(tzinfo=dt.timezone.utc).isoformat(),
+             "url": settings.litellm_public_url.rstrip("/") + "/ui/"} for r in rows]
+
+
+def skill_detail(submission_id):
+    """A pending submission with its archive's file list and text contents, for review before approval."""
+    rows = _q("""select s.id, s.plugin_name, s.operation, s.status, s.proposal_json, s.archive_content, s.scan_json,
+                        s.created_at, coalesce(u.user_email, s.submitted_by) as who
+                 from "LiteLLM_SkillSubmission" s left join "LiteLLM_UserTable" u on u.user_id = s.submitted_by
+                 where s.id = %(id)s""", {"id": submission_id})
+    if not rows:
+        raise ValueError("Skill talebi bulunamadı")
+    r = rows[0]
+    try:
+        manifest = json.loads(r["proposal_json"]).get("manifest", {})
+    except (TypeError, ValueError):
+        manifest = {}
+    return {"id": r["id"], "name": r["plugin_name"], "operation": r["operation"], "status": r["status"],
+            "user": r["who"], "created": r["created_at"].replace(tzinfo=dt.timezone.utc).isoformat(),
+            "description": manifest.get("description") or "", "version": manifest.get("version") or "",
+            "scan": r["scan_json"], "files": logic.archive_files(bytes(r["archive_content"] or b""))}
+
+
+def _public_host():
+    """LiteLLM writes download links of published skills from the request's Host header (unless PROXY_BASE_URL
+    is set). Fulcrum reaches LiteLLM by its internal name, so pass the public host or the links point inside Docker."""
+    return {"Host": httpx.URL(settings.litellm_public_url).netloc.decode()}
+
+
+def skill_review(submission_id, approve, reason=None):
+    if approve:
+        return _api("PUT", f"/skill-hub/submissions/{submission_id}/approve", headers=_public_host())
+    return _api("PUT", f"/skill-hub/submissions/{submission_id}/reject", json={"reason": reason} if reason else None,
+                headers=_public_host())
+
+
 def attention():
     data = users_and_keys()
     now = dt.datetime.now(dt.timezone.utc)
@@ -360,15 +406,16 @@ def attention():
             if days_left < 3:
                 items.append({"type": "invite", "user": u["email"], "user_id": u["id"], "expired": days_left < 0,
                               "days_left": round(days_left, 1)})
-    order = {"quota": 0, "invite": 1, "unused": 2}
+    items += pending_skills()
+    order = {"quota": 0, "invite": 1, "skill": 2, "unused": 3}
     items.sort(key=lambda i: (order[i["type"]], -(i.get("pct") or 0)))
     return items
 
 
 # --- Management operations (LiteLLM API) -------------------------------------------
-def _api(method, path, json=None, params=None):
+def _api(method, path, json=None, params=None, headers=None):
     r = httpx.request(method, settings.litellm_url + path, json=json, params=params, timeout=30,
-                      headers={"Authorization": "Bearer " + settings.litellm_master_key})
+                      headers={"Authorization": "Bearer " + settings.litellm_master_key, **(headers or {})})
     if r.status_code >= 400:
         try:
             msg = r.json().get("error", {}).get("message") or r.text

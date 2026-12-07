@@ -263,3 +263,9 @@ button.mrow.on .pill.acc{background:var(--card)}
 .rem-row .rn{flex:1 1 220px;min-width:0;overflow-wrap:anywhere;font-size:15px}.rem-row .mute{font-size:12px}
 .rsub{font-size:12px;color:var(--ink2);margin-top:3px;max-width:340px;overflow-wrap:anywhere}
 .unl{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;margin-top:4px}.unl input{width:16px;height:16px;min-height:0}
+
+dialog.wide{max-width:900px}
+.sk-files{max-height:48vh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:6px 10px;margin:0 0 12px}
+.sk-file summary{cursor:pointer;padding:6px 0;font-size:13px}
+.sk-pre{margin:0 0 8px;background:var(--code-bg);color:var(--code-ink);border-radius:10px;padding:12px;font:12px/1.55 var(--mono);white-space:pre-wrap;word-break:break-word;max-height:40vh;overflow:auto}
+.sk-warn{margin:0 0 10px;padding:8px 12px;border-radius:10px;background:var(--warn-soft);color:var(--warn-ink);font-weight:600;font-size:13px}
