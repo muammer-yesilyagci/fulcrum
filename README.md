@@ -29,7 +29,8 @@ Fulcrum answers those from one page, and lets IT act on the answers without SSH.
   chart; who is active right now; the latest requests with the reason for every error and
   the computer it came from.
 - **Several models** – every model defined in LiteLLM is discovered automatically. Models
-  on other machines are polled through their Prometheus `/metrics` (SGLang, vLLM) and get the
+  on other machines are polled through their Prometheus `/metrics` (SGLang, vLLM), or through `/slots` for a llama.cpp
+  server started without `--metrics`, and get the
   same live page: running / waiting requests, KV cache use, read and write speed, time to
   first token, 24-hour availability. Endpoints that need a key use the same key LiteLLM uses.
 - **Usage** – requests, tokens, errors and rate-limit hits per period, per day and hour,
@@ -73,6 +74,7 @@ Fulcrum is a single FastAPI container with a vanilla-JS front end (no build step
 | llama-server `/slots` inside the Ollama container | what every slot is doing |
 | LiteLLM admin API + its Postgres database | users, keys, limits, spend logs |
 | `<api_base>/metrics` of remote models | live state of SGLang / vLLM engines |
+| `/slots` of a remote llama.cpp server | busy slots and token rates when `/metrics` is off |
 | Open WebUI's SQLite database | pending sign-ups |
 | Docker socket and the stack's `docker-compose.yml` | containers, logs, restarts, slot/context changes |
 | OpenRouter models API | cloud price equivalent in the report (cached 12 h) |

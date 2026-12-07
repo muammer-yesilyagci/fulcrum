@@ -384,6 +384,27 @@ def parse_engine_metrics(text):
     return out
 
 
+def llama_slots(slots, prev):
+    """llama.cpp server /slots (used when /metrics is not enabled).
+    slots: the JSON list. prev: {slot id: (task id, decoded, prompt processed)} from the previous read, or None on the first read.
+    Returns (status, state, (decoded, prompt processed) since prev). Per-slot counters restart with every request,
+    so a slot whose task changed counts from zero; on the first read nothing is counted."""
+    state, dec, pre, running = {}, 0, 0, 0
+    for s in slots or []:
+        nt = (s.get("next_token") or [{}])[0] if isinstance(s.get("next_token"), list) else (s.get("next_token") or {})
+        cur = (s.get("id_task"), int(nt.get("n_decoded") or 0), int(s.get("n_prompt_tokens_processed") or 0))
+        state[s.get("id")] = cur
+        running += 1 if s.get("is_processing") else 0
+        if prev is None:
+            continue
+        p = prev.get(s.get("id"))
+        same = p is not None and p[0] == cur[0]
+        dec += max(0, cur[1] - (p[1] if same else 0))
+        pre += max(0, cur[2] - (p[2] if same else 0))
+    st = {"engine": "llama.cpp", "running": running, "queue": 0, "kv": None, "max": len(slots or []) or None}
+    return st, state, (dec, pre)
+
+
 def key_envs(config_text):
     """{api_base: environment variable} from LiteLLM config.yaml text - models using 'api_key: os.environ/X'.
     Read line by line to avoid needing a YAML library; each '- model_name:' starts a new model."""

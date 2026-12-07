@@ -24,7 +24,8 @@ Fulcrum bunları tek sayfada cevaplar ve IT'nin SSH'a girmeden müdahale etmesin
   yazıyor / boşta / takılmış olabilir); sıra; saniyedeki token; son bir saatin grafiği; şu an
   kimlerin aktif olduğu; son istekler, her hatanın nedeni ve hangi bilgisayardan geldiği.
 - **Birden fazla model** – LiteLLM'de tanımlı her model kendiliğinden bulunur. Başka
-  makinelerdeki modeller Prometheus `/metrics` adresinden (SGLang, vLLM) okunur ve aynı canlı
+  makinelerdeki modeller Prometheus `/metrics` adresinden (SGLang, vLLM), `--metrics` olmadan
+  çalışan llama.cpp sunucularında ise `/slots` adresinden okunur ve aynı canlı
   sayfayı alır: çalışan / bekleyen istekler, KV önbellek doluluğu, okuma ve yazma hızı, ilk
   cevap süresi, 24 saatlik erişilebilirlik. Anahtar isteyen sunucularda LiteLLM'in kullandığı
   anahtar kullanılır.

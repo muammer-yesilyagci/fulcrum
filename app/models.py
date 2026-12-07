@@ -1,7 +1,7 @@
 """Models defined in LiteLLM and live status of (remote) models running outside this server.
 
-Remote model: any model registered in LiteLLM but not running on Ollama (SGLang, vLLM or another OpenAI-compatible server).
-Status is read from the model's /metrics endpoint; without metrics only reachability is shown."""
+Remote model: any model registered in LiteLLM but not running on Ollama (SGLang, vLLM, llama.cpp or another OpenAI-compatible server).
+Status is read from the model's /metrics endpoint, or from llama.cpp's /slots when metrics are off; otherwise only reachability is shown."""
 import os
 import threading
 import time
@@ -19,6 +19,8 @@ remote = {}    # name -> last status
 _min = {}      # name -> per-minute totals
 _hist = {}     # name -> [(ts, counters)] last 10 min
 _nometrics = {}  # name -> time: /metrics missing or unreachable; don't ask for 10 min
+_noslots = {}   # name -> time: no llama.cpp /slots either
+_slots = {}     # name -> {"state", "acc": [decoded, prompt processed]} for llama.cpp /slots
 _keys = {"t": 0, "map": {}}  # api_base -> key
 
 
@@ -86,6 +88,8 @@ def poll_one(m):
             g = logic.parse_engine_metrics(r.text) if r.status_code == 200 else None
             if g is None:
                 _nometrics[m["name"]] = now
+        if g is None and now - _nometrics.get(m["name"], 0) <= 600 and now - _noslots.get(m["name"], 0) > 600:
+            g = _from_slots(m, root)
         if g:
             h = _hist.setdefault(m["name"], [])
             c = {k: g.pop(k) for k in logic.COUNTERS}
@@ -110,6 +114,22 @@ def poll_one(m):
     prev = remote.get(m["name"])
     st["fails"] = 0 if st["up"] else (prev or {}).get("fails", 0) + 1
     st["since"] = prev["since"] if prev and prev["up"] == st["up"] else int(now)
+    return st
+
+
+def _from_slots(m, root):
+    """llama.cpp without --metrics: running/max from /slots, token rates from per-slot counters."""
+    r = httpx.get(root + "/slots", timeout=4, headers=_auth(m))
+    data = r.json() if r.status_code == 200 and r.headers.get("content-type", "").startswith("application/json") else None
+    if not isinstance(data, list) or not data or "is_processing" not in data[0]:
+        _noslots[m["name"]] = time.time()
+        _slots.pop(m["name"], None)
+        return None
+    s = _slots.setdefault(m["name"], {"state": None, "acc": [0, 0]})
+    st, s["state"], (dec, pre) = logic.llama_slots(data, s["state"])
+    s["acc"][0] += dec
+    s["acc"][1] += pre
+    st.update(dec=s["acc"][0], pre=s["acc"][1], hit=None, ttft_s=None, ttft_n=None)
     return st
 
 

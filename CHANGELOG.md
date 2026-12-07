@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.0 — 2026-12-07
+
+- Remote llama.cpp servers started without `--metrics` get the live page too: busy slots and the number of slots come from `/slots`, write and read speed from the per-slot token counters
+
 ## 1.6.4 — 2026-12-07
 
 - Skill approvals send LiteLLM's public host, so download links of published skills no longer point to the internal Docker name

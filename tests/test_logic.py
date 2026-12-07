@@ -333,3 +333,14 @@ def test_archive_files_caps_size_and_handles_bad_input():
     assert out[0]["note"] == "large" and out[0]["text"] is None
     assert logic.archive_files(b"not a zip")[0]["note"] == "bad"
     assert logic.archive_files(b"") == []
+
+
+def test_llama_slots():
+    def sl(i, task, busy, dec, pre):
+        return {"id": i, "id_task": task, "is_processing": busy, "n_prompt_tokens_processed": pre, "next_token": [{"n_decoded": dec}]}
+    st, state, d = logic.llama_slots([sl(0, 5, True, 40, 1000), sl(1, 3, False, 0, 0)], None)
+    assert st == {"engine": "llama.cpp", "running": 1, "queue": 0, "kv": None, "max": 2} and d == (0, 0)
+    # same task continues -> difference; slot 1 got a new task -> counted from zero
+    st, state, d = logic.llama_slots([sl(0, 5, True, 90, 1000), sl(1, 7, True, 10, 500)], state)
+    assert st["running"] == 2 and d == (60, 500)
+    assert logic.llama_slots([], state)[0]["max"] is None
