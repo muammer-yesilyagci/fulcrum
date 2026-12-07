@@ -505,3 +505,79 @@ def set_role(user_id, role):
 def delete_user(user_id):
     _not_admin(user_id)
     _api("POST", "/user/delete", {"user_ids": [user_id]})
+
+
+def move_model_access(old, new):
+    """After a model is renamed (new) or removed (new=None): replace it in the model lists of users, keys and teams.
+    Session keys of the LiteLLM UI can't be updated through the API and expire on their own; they are counted as skipped."""
+    def fixed(ms):
+        out = []
+        for m in ms or []:
+            m = new if m == old else m
+            if m and m not in out:
+                out.append(m)
+        return out
+    done, skipped = 0, 0
+    for table, col, path in (("LiteLLM_UserTable", "user_id", "/user/update"), ("LiteLLM_TeamTable", "team_id", "/team/update")):
+        for r in _q('select %s, models from "%s" where %%(m)s = any(models)' % (col, table), {"m": old}):
+            ms = fixed(r["models"])
+            if not ms:  # empty = all models; never widen access
+                skipped += 1
+                continue
+            _api("POST", path, {col: r[col], "models": ms})
+            done += 1
+    for r in _q('select token, models from "LiteLLM_VerificationToken" where %(m)s = any(models)', {"m": old}):
+        ms = fixed(r["models"])
+        if not ms:  # an empty list would mean "all models": leave the key alone, it simply can't use the removed model
+            skipped += 1
+            continue
+        try:
+            _api("POST", "/key/update", {"key": r["token"], "models": ms})
+            done += 1
+        except RuntimeError:
+            skipped += 1
+    return done, skipped
+
+
+def try_model(name, kind):
+    """A small request to a model through LiteLLM. kind: chat | tools | messages. Returns None when it works, else the error."""
+    h = {"Authorization": "Bearer " + settings.litellm_master_key}
+    if kind == "messages":
+        path, body = "/v1/messages", {"model": name, "max_tokens": 4096, "thinking": {"type": "enabled", "budget_tokens": 2048},
+                                      "messages": [{"role": "user", "content": "2+2? Answer with the number only."}]}
+        h["anthropic-version"] = "2023-06-01"
+    else:
+        body = {"model": name, "max_tokens": 4096, "messages": [{"role": "user", "content": "Reply with only the word OK."}]}
+        if kind == "tools":
+            body["messages"] = [{"role": "user", "content": "What is the weather in Paris? Use the tool."}]
+            body["tools"] = [{"type": "function", "function": {"name": "get_weather", "description": "Current weather of a city",
+                              "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}]
+        path = "/v1/chat/completions"
+    try:
+        r = httpx.post(settings.litellm_url + path, json=body, headers=h, timeout=300)
+    except httpx.HTTPError as e:
+        return type(e).__name__
+    if r.status_code >= 400:
+        try:
+            return str(r.json().get("error", {}).get("message") or r.text)[:300]
+        except Exception:
+            return r.text[:300]
+    d = r.json()
+    if kind == "messages":
+        return None if any(b.get("type") == "text" and b.get("text") for b in d.get("content") or []) else "boş cevap"
+    msg = (d.get("choices") or [{}])[0].get("message") or {}
+    if kind == "tools":
+        return None if msg.get("tool_calls") else "araç çağrısı gelmedi"
+    return None if (msg.get("content") or msg.get("reasoning_content")) else "boş cevap"
+
+
+def alive(timeout=180):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        try:
+            if httpx.get(settings.litellm_url + "/health/liveliness", timeout=3).status_code == 200:
+                return True
+        except httpx.HTTPError:
+            pass
+        time.sleep(3)
+    return False

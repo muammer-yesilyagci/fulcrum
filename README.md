@@ -33,6 +33,12 @@ Fulcrum answers those from one page, and lets IT act on the answers without SSH.
   server started without `--metrics`, and get the
   same live page: running / waiting requests, KV cache use, read and write speed, time to
   first token, 24-hour availability. Endpoints that need a key use the same key LiteLLM uses.
+- **Remote model management** – add a model running on another machine, point an existing one to a
+  new server or model, rotate its API key or remove it, from the Services page. Fulcrum connects first
+  and reads the model list, context size, slot count and capabilities; on apply it backs up
+  `config.yaml`, `.env` and the compose file, restarts LiteLLM, tests the model through LiteLLM
+  (chat, tool call, Anthropic `/v1/messages`) and restores the backups if it does not answer.
+  A renamed model keeps everyone's access; keys are written to `.env` only.
 - **Usage** – requests, tokens, errors and rate-limit hits per period, per day and hour,
   per person and per model, with quota fill levels.
 - **Users** – invite people (LiteLLM invitation links), create, block and delete keys, set
@@ -125,7 +131,10 @@ them. The ones you will most likely change: `OLLAMA_MODEL` / `PUBLIC_MODEL` (you
 - It serves plain HTTP. Put a TLS reverse proxy (Caddy, nginx) in front of it when it
   leaves a trusted network.
 - API keys of remote models are read from the stack's `.env` only into memory and never
-  shown or logged.
+  shown or logged. Keys typed into the panel are written only to `.env` (referenced from
+  `config.yaml` as `os.environ/VAR`); the panel shows at most their last four characters.
+- Managing remote models edits `config.yaml`, `.env` and the compose file in place (only the
+  lines it manages; comments stay) and keeps the previous version next to each as `*.fulcrum-bak`.
 
 ## Development
 

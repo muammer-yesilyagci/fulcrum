@@ -29,6 +29,12 @@ Fulcrum bunları tek sayfada cevaplar ve IT'nin SSH'a girmeden müdahale etmesin
   sayfayı alır: çalışan / bekleyen istekler, KV önbellek doluluğu, okuma ve yazma hızı, ilk
   cevap süresi, 24 saatlik erişilebilirlik. Anahtar isteyen sunucularda LiteLLM'in kullandığı
   anahtar kullanılır.
+- **Uzak model yönetimi** – Servisler sayfasından başka makinede çalışan bir model eklenir, mevcut
+  model yeni sunucuya / modele yönlendirilir, API anahtarı yenilenir ya da model kaldırılır. Fulcrum
+  önce bağlanıp model listesini, bağlamı, slot sayısını ve özellikleri okur; uygulayınca
+  `config.yaml`, `.env` ve compose dosyasını yedekler, LiteLLM'i yeniden başlatır, modeli LiteLLM
+  üzerinden dener (sohbet, araç çağrısı, Anthropic `/v1/messages`) ve cevap gelmezse yedeğe döner.
+  Adı değişen modelde herkesin erişimi korunur; anahtarlar yalnızca `.env` dosyasına yazılır.
 - **Kullanım** – dönem, gün, saat, kişi ve model bazında istek, token, hata ve limit
   takılmaları; kota doluluğu.
 - **Kullanıcılar** – davet (LiteLLM davet linki), anahtar oluşturma / engelleme / silme,
@@ -105,7 +111,10 @@ linkleri için), `OPENROUTER_MODEL(S)` (rapor fiyatları), `GPU_MEM_GB` ve Model
 - Düz HTTP sunar. Güvenilir ağın dışına çıkacaksa önüne TLS'li bir ters vekil (Caddy,
   nginx) koyun.
 - Uzak modellerin API anahtarları yalnızca belleğe okunur; hiçbir yerde gösterilmez veya
-  kaydedilmez.
+  kaydedilmez. Panele girilen anahtar yalnızca `.env` dosyasına yazılır (`config.yaml` içinde
+  `os.environ/DEGISKEN` olarak); panel en fazla son dört karakterini gösterir.
+- Uzak model yönetimi `config.yaml`, `.env` ve compose dosyasını yerinde düzenler (yalnızca kendi
+  satırlarını; yorumlar kalır) ve bir önceki hâlini her birinin yanında `*.fulcrum-bak` olarak saklar.
 
 ## Geliştirme
 

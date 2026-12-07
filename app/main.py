@@ -9,10 +9,10 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import jobs, litellm, logic, models, pricing, sources, store
+from . import jobs, litellm, logic, models, pricing, remote, sources, store
 from .config import settings
 
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 STATIC = Path(__file__).parent / "static"
 
 app = FastAPI(title="Fulcrum", docs_url=None, redoc_url=None, openapi_url=None)
@@ -331,6 +331,54 @@ async def apply(request: Request, u=Depends(writer)):
     b = await request.json()
     try:
         jobs.apply_config(int(b["slots"]), int(b["ctx"]), u)
+    except (RuntimeError, ValueError) as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+# --- remote models (add / change / key / remove) -----------------------------------------------
+@app.get("/api/remote")
+def remote_models(u=Depends(user)):
+    try:
+        return {"models": remote.managed()}
+    except OSError as e:
+        raise HTTPException(400, "config.yaml okunamadı: " + str(e)[:100])
+
+
+@app.post("/api/remote/probe")
+async def remote_probe(request: Request, u=Depends(writer)):
+    b = await request.json()
+    try:
+        return remote.probe(b.get("api_base"), b.get("key") or None, b.get("name") or None)
+    except (RuntimeError, ValueError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/remote/apply")
+async def remote_apply(request: Request, u=Depends(writer)):
+    b = await request.json()
+    try:
+        remote.apply(b, u)
+    except (RuntimeError, ValueError, TypeError) as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@app.post("/api/remote/key")
+async def remote_key(request: Request, u=Depends(writer)):
+    b = await request.json()
+    try:
+        remote.rotate_key(b.get("name") or "", b.get("key") or "", u)
+    except (RuntimeError, ValueError) as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@app.post("/api/remote/remove")
+async def remote_remove(request: Request, u=Depends(writer)):
+    b = await request.json()
+    try:
+        remote.remove(b.get("name") or "", u)
     except (RuntimeError, ValueError) as e:
         raise HTTPException(400, str(e))
     return {"ok": True}

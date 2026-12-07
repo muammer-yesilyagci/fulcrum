@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.0 — 2026-12-07
+
+- Manage remote models from the Services page: add one, point an existing one to a new server or model, rotate its API key, or remove it. Fulcrum reads the model list, context, slot count and capabilities from the server first; applying backs up the LiteLLM config, `.env` and the compose file, restarts LiteLLM, tests the model through LiteLLM and restores the backups if it does not answer. Renaming moves everyone's access to the new name; `reasoning_effort` is dropped automatically for chat templates that reject it
+- Pressing Enter in a dialog confirms it instead of cancelling
+
 ## 1.7.0 — 2026-12-07
 
 - Remote llama.cpp servers started without `--metrics` get the live page too: busy slots and the number of slots come from `/slots`, write and read speed from the per-slot token counters

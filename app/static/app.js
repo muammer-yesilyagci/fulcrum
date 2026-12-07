@@ -789,6 +789,8 @@ function viewServices(root) {
   const ROLE = { ollama: t("Modeli çalıştırır"), litellm: t("API, anahtarlar, limitler"), "litellm-db": t("Kullanıcı ve kullanım kayıtları"), "open-webui": t("Web sohbet arayüzü") };
   const load = async (auto) => {
     let d; try { d = await get("/api/services"); } catch (e) { return auto === true ? null : toast(e.message, true); }
+    let cfg = []; try { cfg = (await get("/api/remote")).models; } catch (e) { /* config.yaml not readable: monitor only */ }
+    const CFG = Object.fromEntries(cfg.map((m) => [m.name, m]));
     if (!$("#svc-cards") || (auto === true && (!idleUi() || $("[data-rs]:disabled")))) return;
     $("#svc-cards").innerHTML = d.services.map((s) => {
       const ok = s.status === "running" && (!s.health || s.health === "healthy");
@@ -802,17 +804,22 @@ function viewServices(root) {
         <div style="display:flex;gap:8px;margin-top:auto"><button class="btn" style="flex:1" data-rs="${esc(s.name)}" type="button">${esc(t("Yeniden başlat"))}</button><button class="btn" style="flex:1" data-lg="${esc(s.name)}" type="button">${esc(t("Kayıtlar"))}</button></div></div>`;
     }).join("");
     const rem = d.remote || [];
-    $("#rem-card").hidden = !rem.length;
-    $("#rem-card").innerHTML = rem.length ? `<h2>${esc(t("Diğer makineler"))}${ib("svc-remote")}</h2>${rem.map((r) => `<div class="rem-row">
+    $("#rem-card").hidden = false;
+    $("#rem-card").innerHTML = `<div class="head-row"><h2>${esc(t("Diğer makineler"))}${ib("svc-remote")}</h2><button class="btn sm" type="button" id="rem-add">${esc(t("+ Uzak model ekle"))}</button></div><div id="rem-job">${remJobHtml}</div>${rem.map((r) => `<div class="rem-row">
       <span class="dot" style="width:10px;height:10px;border-radius:5px;background:${r.up ? "var(--good)" : "var(--bad)"}"></span>
-      <div class="rn"><b>${esc(r.name)}</b><div class="mute mono" style="font-size:12px">${esc(r.host)}</div></div>
+      <div class="rn"><b>${esc(r.name)}</b><div class="mute mono" style="font-size:12px">${esc(r.host)}${CFG[r.name] ? " · " + esc(CFG[r.name].model) + (CFG[r.name].key_tail ? " · " + esc(t("anahtar …{k}", { k: CFG[r.name].key_tail })) : "") : ""}</div></div>
       <div><div class="mute">${esc(t("Durum"))}</div><b>${esc(r.up ? t("Açık") : t("Kapalı"))}</b></div>
       <div><div class="mute">${esc(t("Motor"))}</div><b>${esc(r.engine || "—")}</b></div>
       <div><div class="mute">${esc(t("Yük"))}</div><b class="mono">${!r.up || !r.metrics ? "—" : r.running + (r.max ? " / " + r.max : "") + (r.queue ? " +" + r.queue : "")}</b></div>
       <div><div class="mute">${esc(t("Bağlam"))}</div><b class="mono">${r.ctx ? K(r.ctx) : "—"}</b></div>
       <div><div class="mute">${esc(t("Erişilebilirlik (24 saat)"))}</div><b class="mono">${r.uptime_24h == null ? "—" : LANG === "en" ? dec(r.uptime_24h) + "%" : "%" + dec(r.uptime_24h)}</b></div>
-      <button class="btn sm" type="button" data-rlive="${esc(r.name)}">${esc(t("Canlı izle"))}</button></div>`).join("")}
-      <span class="mute" style="font-size:12px">${esc(t("Bu makineler yalnızca izlenir; panelden yeniden başlatılamaz ve kayıtları görülemez."))}</span>` : "";
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" type="button" data-rlive="${esc(r.name)}">${esc(t("Canlı izle"))}</button>${CFG[r.name] ? `<button class="btn sm" type="button" data-redit="${esc(r.name)}">${esc(t("Değiştir"))}</button><button class="btn sm" type="button" data-rkey="${esc(r.name)}">${esc(t("Anahtarı yenile"))}</button><button class="btn sm danger" type="button" data-rdel="${esc(r.name)}">${esc(t("Kaldır"))}</button>` : ""}</div></div>`).join("") || `<p class="empty">${esc(t("Başka makinede çalışan model yok."))}</p>`}
+      <span class="mute" style="font-size:12px">${esc(t("Bu makinelerin kendisi panelden yönetilmez; buradan yalnızca LiteLLM'deki bağlantı ayarları değiştirilir. Her değişiklikte LiteLLM ~30 sn yeniden başlar ve model denenir; çalışmazsa eski ayara dönülür."))}</span>`;
+    const remJob = () => watchJob("#rem-job", () => { remJobHtml = ($("#rem-job") || {}).innerHTML || ""; load(); });
+    $("#rem-add").onclick = () => remoteEdit(null, remJob);
+    $$("[data-redit]").forEach((b) => b.onclick = () => remoteEdit(CFG[b.dataset.redit], remJob));
+    $$("[data-rkey]").forEach((b) => b.onclick = () => remoteKey(CFG[b.dataset.rkey], remJob));
+    $$("[data-rdel]").forEach((b) => b.onclick = () => remoteRemove(CFG[b.dataset.rdel], remJob));
     $$("[data-rlive]").forEach((b) => b.onclick = () => { liveModel = b.dataset.rlive; localStorage.setItem("fulcrum-live-model", liveModel); location.hash = "#canli"; });
     $$("[data-rs]").forEach((b) => b.onclick = async () => {
       const n = b.dataset.rs;
@@ -899,6 +906,57 @@ function viewModel(root) {
   };
   load().catch((e) => toast(e.message, true));
   get("/api/job").then((j) => { if (j.state === "running") watchJob("#jobbox", () => load()); });
+}
+
+/* ---------- remote models: add / change / key / remove ---------- */
+let remJobHtml = "";  // result of the last change, kept across refreshes of the card
+const NAME_RE = "[A-Za-z0-9][A-Za-z0-9._:/\\-]{0,63}";
+async function remoteEdit(m, onStart) {
+  const v1 = await ask(m ? t("{n}: bağlantıyı değiştir", { n: m.name }) : t("Uzak model ekle"),
+    `<p class="mute">${esc(t("Önce sunucuya bağlanılır; model listesi, bağlam, slot sayısı ve özellikler sunucudan okunur. Bu adımda hiçbir şey değişmez."))}</p>
+     <label>${esc(t("Sunucu adresi (OpenAI uyumlu)"))}<input name="base" required placeholder="http://10.0.0.5:8000/v1" value="${esc(m ? m.api_base : "")}"></label>
+     <label>${esc(t("API anahtarı"))}<input name="key" type="password" autocomplete="new-password" placeholder="${esc(m && m.has_key ? t("Boş bırakırsanız mevcut anahtar kullanılır") : t("Gerekmiyorsa boş bırakın"))}"></label>`, t("Bağlan"));
+  if (!v1) return;
+  toast(t("Sunucuya bağlanılıyor…"));
+  const p = await act(() => post("/api/remote/probe", { api_base: v1.base, key: v1.key || null, name: m ? m.name : null }));
+  if (!p) return;
+  const model = m && p.models.includes(m.model) ? m.model : p.model;
+  const val = (a, b, c) => (a != null ? a : b != null ? b : c);
+  const test = p.test || {};
+  const row = (k, a, b) => (String(a ?? "—") !== String(b ?? "—") ? `<tr><td class="mute">${esc(k)}</td><td class="mono">${esc(a ?? "—")}</td><td class="mono"><b>${esc(b ?? "—")}</b></td></tr>` : "");
+  const diff = m ? row(t("Adres"), m.api_base, p.api_base) + row(t("Model"), m.model, model) + row(t("Bağlam"), m.ctx, p.ctx) + row(t("Aynı anda en fazla"), m.parallel, p.parallel)
+    + (v1.key ? `<tr><td class="mute">${esc(t("Anahtar"))}</td><td class="mono">${m.key_tail ? "…" + esc(m.key_tail) : "—"}</td><td><b>${esc(t("yeni"))}</b></td></tr>` : "") : "";
+  const v2 = await ask(m ? t("{n}: yeni ayar", { n: m.name }) : t("Uzak model ekle"),
+    `<p>${esc(t("Motor"))}: <b>${esc(p.engine || t("bilinmiyor"))}</b> · ${test.ok ? `<span class="pill good">${esc(t("Deneme cevabı geldi"))}</span> <span class="mute">${esc(test.seconds)} ${esc(t("sn"))}${test.thinking ? " · " + esc(t("düşünen model")) : ""}</span>` : `<span class="pill bad">${esc(t("Deneme başarısız"))}</span> <span class="mute">${esc(test.error || "")}</span>`}</p>
+     ${diff ? `<table style="font-size:12px;margin:4px 0 8px"><thead><tr><th></th><th>${esc(t("Şimdi"))}</th><th>${esc(t("Sunucudan okunan"))}</th></tr></thead><tbody>${diff}</tbody></table>` : ""}
+     <label>${esc(t("Sunucudaki model"))}<select name="model">${p.models.map((x) => `<option ${x === model ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
+     <label>${esc(t("Kullanıcıların göreceği ad"))}<input name="name" required pattern="${NAME_RE}" value="${esc(m ? m.name : model)}"></label>
+     ${m ? `<p class="mute" style="font-size:12px">${esc(t("Adı değiştirirseniz bu modeli kullanabilen herkesin izni yeni ada taşınır; kullanıcılar kendi araçlarında da adı değiştirmeli."))}</p>` : ""}
+     <div class="grid4" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+       <label>${esc(t("Bağlam (token)"))}<input name="ctx" type="number" min="1024" required value="${esc(val(p.ctx, m && m.ctx, 32768))}"></label>
+       <label>${esc(t("Aynı anda en fazla"))}<input name="parallel" type="number" min="0" value="${esc(val(p.parallel, m && m.parallel, ""))}"></label>
+       <label>${esc(t("En uzun cevap"))}<input name="max_output" type="number" min="256" value="${esc(val(m && m.max_output, null, 32768))}"></label></div>
+     <div style="display:flex;gap:16px;flex-wrap:wrap">
+       <label class="inline"><input type="checkbox" name="vision" ${val(p.vision, m && m.vision, false) ? "checked" : ""}>${esc(t("Görsel"))}</label>
+       <label class="inline"><input type="checkbox" name="tools" ${val(p.tools, m && m.tools, true) ? "checked" : ""}>${esc(t("Araç çağrısı"))}</label>
+       <label class="inline"><input type="checkbox" name="reasoning" ${(test.thinking || (m && m.reasoning)) ? "checked" : ""}>${esc(t("Düşünme"))}</label></div>
+     <p class="sk-warn">${esc(t("Uygulayınca LiteLLM ~30 sn yeniden başlar; o sırada tüm modellerde devam eden istekler kesilir. Model denenir, cevap vermezse eski ayara dönülür."))}</p>`, t("Uygula"));
+  if (!v2) return;
+  if (await act(() => post("/api/remote/apply", { name: m ? m.name : null, new_name: v2.name, api_base: p.api_base, model: v2.model, key: v1.key || null,
+    ctx: +v2.ctx, parallel: +v2.parallel || 0, max_output: +v2.max_output || 32768, vision: v2.vision, tools: v2.tools, reasoning: v2.reasoning, drop_effort: p.drop_effort }))) onStart();
+}
+async function remoteKey(m, onStart) {
+  const v = await ask(t("{n}: anahtarı yenile", { n: m.name }),
+    `<p class="mute">${esc(t("Yeni anahtar önce sunucuda denenir; çalışmazsa hiçbir şey değişmez. Kaydedilen anahtar bir daha gösterilmez."))}</p>
+     <label>${esc(t("Yeni API anahtarı"))}<input name="key" type="password" autocomplete="new-password" required></label>
+     <p class="sk-warn">${esc(t("LiteLLM ~30 sn yeniden başlar; devam eden istekler kesilir."))}</p>`, t("Anahtarı kaydet"));
+  if (v && await act(() => post("/api/remote/key", { name: m.name, key: v.key }))) onStart();
+}
+async function remoteRemove(m, onStart) {
+  const v = await ask(t("{n} kaldırılsın mı?", { n: m.name }),
+    `<p>${esc(t("Model LiteLLM'den silinir ve kullanıcıların izin listelerinden çıkarılır. Bu modeli kullanan araçlar hata almaya başlar."))}</p>
+     <p class="sk-warn">${esc(t("LiteLLM ~30 sn yeniden başlar; devam eden istekler kesilir."))}</p>`, t("Kaldır"), true);
+  if (v && await act(() => post("/api/remote/remove", { name: m.name }))) onStart();
 }
 
 function watchJob(sel, onDone) {
