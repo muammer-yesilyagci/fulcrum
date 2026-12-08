@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.1 — 2026-12-08
+
+- llama.cpp servers without `--metrics` now show context memory, cache hit and time to first token: memory from the tokens held by running requests in `/slots`, the other two from LiteLLM's request log (time to first token from streamed requests only)
+
 ## 1.8.0 — 2026-12-07
 
 - Manage remote models from the Services page: add one, point an existing one to a new server or model, rotate its API key, or remove it. Fulcrum reads the model list, context, slot count and capabilities from the server first; applying backs up the LiteLLM config, `.env` and the compose file, restarts LiteLLM, tests the model through LiteLLM and restores the backups if it does not answer. Renaming moves everyone's access to the new name; `reasoning_effort` is dropped automatically for chat templates that reject it

@@ -388,20 +388,26 @@ def llama_slots(slots, prev):
     """llama.cpp server /slots (used when /metrics is not enabled).
     slots: the JSON list. prev: {slot id: (task id, decoded, prompt processed)} from the previous read, or None on the first read.
     Returns (status, state, (decoded, prompt processed) since prev). Per-slot counters restart with every request,
-    so a slot whose task changed counts from zero; on the first read nothing is counted."""
-    state, dec, pre, running = {}, 0, 0, 0
+    so a slot whose task changed counts from zero; on the first read nothing is counted.
+    kv: tokens held by running requests (prompt + generated) over n_ctx. Slots share one cache (llama.cpp's unified KV,
+    each slot reports the whole n_ctx); idle slots report no tokens, so prompts kept for reuse are not counted."""
+    state, dec, pre, running, used, n_ctx = {}, 0, 0, 0, 0, 0
     for s in slots or []:
         nt = (s.get("next_token") or [{}])[0] if isinstance(s.get("next_token"), list) else (s.get("next_token") or {})
         cur = (s.get("id_task"), int(nt.get("n_decoded") or 0), int(s.get("n_prompt_tokens_processed") or 0))
         state[s.get("id")] = cur
-        running += 1 if s.get("is_processing") else 0
+        n_ctx = max(n_ctx, int(s.get("n_ctx") or 0))
+        if s.get("is_processing"):
+            running += 1
+            used += int(s.get("n_prompt_tokens") or 0) + cur[1]
         if prev is None:
             continue
         p = prev.get(s.get("id"))
         same = p is not None and p[0] == cur[0]
         dec += max(0, cur[1] - (p[1] if same else 0))
         pre += max(0, cur[2] - (p[2] if same else 0))
-    st = {"engine": "llama.cpp", "running": running, "queue": 0, "kv": None, "max": len(slots or []) or None}
+    st = {"engine": "llama.cpp", "running": running, "queue": 0, "kv": min(1.0, used / n_ctx) if n_ctx else None,
+          "max": len(slots or []) or None}
     return st, state, (dec, pre)
 
 
@@ -470,6 +476,15 @@ def engine_rates(hist, now, short=12, long=600):
     if p is not None and h is not None and p + h > 0:
         out["hit_pct"] = round(100 * h / (p + h), 1)
     return out
+
+
+def log_latency_cache(r):
+    """Time to first token and cache hit from LiteLLM's request log, for engines that don't report them.
+    r: {n: streamed requests, ttft: their summed seconds to first token, pt: prompt tokens, ch: of those, read from cache}."""
+    r = r or {}
+    n, pt = r.get("n") or 0, r.get("pt") or 0
+    return {"ttft": round(float(r["ttft"]) / n, 2) if n and r.get("ttft") is not None else None,
+            "hit_pct": round(100.0 * float(r.get("ch") or 0) / pt, 1) if pt else None}
 
 
 def parse_price_map(text, local_name, local_price):

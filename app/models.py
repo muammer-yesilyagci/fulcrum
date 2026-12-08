@@ -1,7 +1,8 @@
 """Models defined in LiteLLM and live status of (remote) models running outside this server.
 
 Remote model: any model registered in LiteLLM but not running on Ollama (SGLang, vLLM, llama.cpp or another OpenAI-compatible server).
-Status is read from the model's /metrics endpoint, or from llama.cpp's /slots when metrics are off; otherwise only reachability is shown."""
+Status is read from the model's /metrics endpoint, or from llama.cpp's /slots when metrics are off (time to first token and cache hit
+then come from LiteLLM's request log); otherwise only reachability is shown."""
 import os
 import threading
 import time
@@ -21,6 +22,7 @@ _hist = {}     # name -> [(ts, counters)] last 10 min
 _nometrics = {}  # name -> time: /metrics missing or unreachable; don't ask for 10 min
 _noslots = {}   # name -> time: no llama.cpp /slots either
 _slots = {}     # name -> {"state", "acc": [decoded, prompt processed]} for llama.cpp /slots
+_logstats = {}  # name -> (time, {ttft, hit_pct}) from LiteLLM's log, for llama.cpp
 _keys = {"t": 0, "map": {}}  # api_base -> key
 
 
@@ -101,6 +103,8 @@ def poll_one(m):
             mx = g.pop("max", None)
             st.update(g, up=True, metrics=True, max=mx or _limit(m, root))
             st.update(logic.engine_rates(h, now))
+            if st["engine"] == "llama.cpp":
+                st.update(_log_stats(m["name"], now))
         else:
             # Keyless reachability: /health first (needs no key), else /models
             r = httpx.get(root + "/health", timeout=4)
@@ -131,6 +135,18 @@ def _from_slots(m, root):
     s["acc"][1] += pre
     st.update(dec=s["acc"][0], pre=s["acc"][1], hit=None, ttft_s=None, ttft_n=None)
     return st
+
+
+def _log_stats(name, now):
+    """llama.cpp has no time-to-first-token or cache counters: read them from LiteLLM's request log, every 30 s."""
+    t, v = _logstats.get(name, (0, None))
+    if now - t >= 30:
+        try:
+            v = logic.log_latency_cache(litellm.latency_cache(name))
+        except Exception:
+            v = {"ttft": None, "hit_pct": None}
+        _logstats[name] = (now, v)
+    return v
 
 
 def _account(st):

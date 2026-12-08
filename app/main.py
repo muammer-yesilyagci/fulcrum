@@ -12,7 +12,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from . import jobs, litellm, logic, models, pricing, remote, sources, store
 from .config import settings
 
-VERSION = "1.8.0"
+VERSION = "1.8.1"
 STATIC = Path(__file__).parent / "static"
 
 app = FastAPI(title="Fulcrum", docs_url=None, redoc_url=None, openapi_url=None)

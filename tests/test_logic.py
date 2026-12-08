@@ -337,10 +337,20 @@ def test_archive_files_caps_size_and_handles_bad_input():
 
 def test_llama_slots():
     def sl(i, task, busy, dec, pre):
-        return {"id": i, "id_task": task, "is_processing": busy, "n_prompt_tokens_processed": pre, "next_token": [{"n_decoded": dec}]}
+        return {"id": i, "id_task": task, "is_processing": busy, "n_ctx": 10000, "n_prompt_tokens": 2 * pre,
+                "n_prompt_tokens_processed": pre, "next_token": [{"n_decoded": dec}]}
     st, state, d = logic.llama_slots([sl(0, 5, True, 40, 1000), sl(1, 3, False, 0, 0)], None)
-    assert st == {"engine": "llama.cpp", "running": 1, "queue": 0, "kv": None, "max": 2} and d == (0, 0)
+    assert st == {"engine": "llama.cpp", "running": 1, "queue": 0, "kv": 0.204, "max": 2} and d == (0, 0)
     # same task continues -> difference; slot 1 got a new task -> counted from zero
     st, state, d = logic.llama_slots([sl(0, 5, True, 90, 1000), sl(1, 7, True, 10, 500)], state)
-    assert st["running"] == 2 and d == (60, 500)
-    assert logic.llama_slots([], state)[0]["max"] is None
+    assert st["running"] == 2 and d == (60, 500) and st["kv"] == 0.31
+    assert logic.llama_slots([], state)[0]["max"] is None and logic.llama_slots([], state)[0]["kv"] is None
+    # an idle server holds nothing; usage is capped at 100%
+    assert logic.llama_slots([sl(0, 5, False, 0, 0)], None)[0]["kv"] == 0
+    assert logic.llama_slots([sl(0, 5, True, 9000, 9000)], None)[0]["kv"] == 1.0
+
+
+def test_log_latency_cache():
+    assert logic.log_latency_cache({"n": 4, "ttft": 6.0, "pt": 1000, "ch": 950}) == {"ttft": 1.5, "hit_pct": 95.0}
+    assert logic.log_latency_cache({"n": 0, "ttft": None, "pt": 0, "ch": 0}) == {"ttft": None, "hit_pct": None}
+    assert logic.log_latency_cache(None) == {"ttft": None, "hit_pct": None}

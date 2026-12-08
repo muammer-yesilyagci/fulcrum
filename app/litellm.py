@@ -193,6 +193,20 @@ def recent_active(minutes=5, model=None):
     return out
 
 
+def latency_cache(model, minutes=10):
+    """Last `minutes` of successful requests to one model: streamed request count and summed time to first token
+    (a non-streamed request's first token is logged at its end, so those are left out), prompt and cached prompt tokens."""
+    rows = _q("""select count(*) filter (where s."completionStartTime" < s."endTime") n,
+                   sum(extract(epoch from s."completionStartTime" - s."startTime"))
+                       filter (where s."completionStartTime" < s."endTime") ttft,
+                   coalesce(sum(s.prompt_tokens), 0) pt,
+                   coalesce(sum((s.metadata->'additional_usage_values'->'prompt_tokens_details'->>'cached_tokens')::bigint), 0) ch
+                 from "LiteLLM_SpendLogs" s
+                 where s.model_group = %(m)s and s.status = 'success'
+                   and s."startTime" > (now() at time zone 'UTC') - make_interval(mins => %(n)s)""", {"m": model, "n": minutes})
+    return rows[0] if rows else None
+
+
 _names = {}  # ip -> (time, host name)
 _dns = ThreadPoolExecutor(2, thread_name_prefix="dns")
 
