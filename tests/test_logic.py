@@ -1,3 +1,4 @@
+import datetime as dt
 import json
 
 import pytest
@@ -354,3 +355,23 @@ def test_log_latency_cache():
     assert logic.log_latency_cache({"n": 4, "ttft": 6.0, "pt": 1000, "ch": 950}) == {"ttft": 1.5, "hit_pct": 95.0}
     assert logic.log_latency_cache({"n": 0, "ttft": None, "pt": 0, "ch": 0}) == {"ttft": None, "hit_pct": None}
     assert logic.log_latency_cache(None) == {"ttft": None, "hit_pct": None}
+
+
+def test_person_of_matches_sql_person():
+    assert logic.person_of(True, "a@x", "u1", "web-key") == "web:a@x"
+    assert logic.person_of(True, None, "", "") == "web:"
+    assert logic.person_of(False, "", "u1", "laptop") == "u1"
+    assert logic.person_of(False, "", "", "ci-bot") == "alias:ci-bot"
+    assert logic.person_of(False, "", "", "") == "anon"
+
+
+def test_merge_people_sums_per_person():
+    t1, t2 = dt.datetime(2026, 12, 1), dt.datetime(2026, 12, 2)
+    rows = logic.merge_people([
+        {"p": "u1", "n": 3, "pin": 10, "pout": 5, "fail": 1, "limited": 0, "last": t1, "alias": "laptop"},
+        {"p": "u2", "n": 5, "pin": 1, "pout": 1, "fail": 0, "limited": 0, "last": t1, "alias": ""},
+        {"p": "u1", "n": 4, "pin": 20, "pout": 5, "fail": 0, "limited": 1, "last": t2, "alias": "agent"},
+    ])
+    assert [r["p"] for r in rows] == ["u1", "u2"]
+    assert rows[0] == {"p": "u1", "n": 7, "pin": 30, "pout": 10, "fail": 1, "limited": 1, "last": t2, "aliases": "agent,laptop"}
+    assert rows[1]["aliases"] == ""

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.2 — 2026-12-16
+
+- Usage and report pages load in about a second instead of 15–25 seconds: whose a request is now comes from its key (owner and alias from the key table) instead of reading each request's large `metadata` field; the report reads the user agent with a single unpack per request
+
 ## 1.8.1 — 2026-12-08
 
 - llama.cpp servers without `--metrics` now show context memory, cache hit and time to first token: memory from the tokens held by running requests in `/slots`, the other two from LiteLLM's request log (time to first token from streamed requests only)

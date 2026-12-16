@@ -478,6 +478,37 @@ def engine_rates(hist, now, short=12, long=600):
     return out
 
 
+def person_of(web, end_user, user_id, alias):
+    """Whose a request is (same as litellm.PERSON): the web chat user for the web key, else the key's owner, else its alias."""
+    if web:
+        return "web:" + (end_user or "")
+    if user_id:
+        return user_id
+    if alias:
+        return "alias:" + alias
+    return "anon"
+
+
+def merge_people(parts):
+    """Rows per (key, web user) with p and alias -> one row per person, busiest first.
+    Sums n/pin/pout/fail/limited, keeps the latest 'last' and joins the keys' aliases."""
+    out = {}
+    for r in parts:
+        x = out.get(r["p"])
+        if x is None:
+            x = out[r["p"]] = {"p": r["p"], "n": 0, "pin": 0, "pout": 0, "fail": 0, "limited": 0, "last": None, "_a": set()}
+        for k in ("n", "pin", "pout", "fail", "limited"):
+            x[k] += int(r.get(k) or 0)
+        if r.get("last") and (x["last"] is None or r["last"] > x["last"]):
+            x["last"] = r["last"]
+        if r.get("alias"):
+            x["_a"].add(r["alias"])
+    rows = sorted(out.values(), key=lambda x: -x["n"])
+    for x in rows:
+        x["aliases"] = ",".join(sorted(x.pop("_a")))
+    return rows
+
+
 def log_latency_cache(r):
     """Time to first token and cache hit from LiteLLM's request log, for engines that don't report them.
     r: {n: streamed requests, ttft: their summed seconds to first token, pt: prompt tokens, ch: of those, read from cache}."""

@@ -40,6 +40,40 @@ PERSON = """case when s.api_key = %(web)s then 'web:' || coalesce(nullif(s.end_u
               else 'anon' end"""
 ERRMSG = "coalesce(s.metadata->'error_information'->>'error_message','')"
 
+# Reading s.metadata is slow (a few KB compressed per request, ~2 s per field over a week of logs), so period queries group by
+# the key hash instead and _owners() maps each key to its owner: the same person PERSON gives, without touching metadata.
+# web: end_user only matters for the web chat key.
+KEY_EU = "s.api_key k, case when s.api_key = %(web)s then coalesce(s.end_user,'') else '' end eu"
+_owner_cache = {}  # api_key hash -> (time, (user_id, alias))
+
+
+def _owners(keys):
+    """{key hash: (user_id, alias)} from the key table; keys deleted since then from their latest request's metadata."""
+    now = time.time()
+    miss = [k for k in keys if k and now - _owner_cache.get(k, (0,))[0] > 600]
+    if miss:
+        for r in _q('select token, user_id, key_alias from "LiteLLM_VerificationToken" where token = any(%(k)s)', {"k": miss}):
+            _owner_cache[r["token"]] = (now, (r["user_id"] or "", r["key_alias"] or ""))
+        rest = [k for k in miss if now - _owner_cache.get(k, (0,))[0] > 600]
+        if rest:
+            for r in _q("""select k, x.u, x.a from unnest(%(k)s::text[]) k, lateral (
+                             select s.metadata->>'user_api_key_user_id' u, s.metadata->>'user_api_key_alias' a
+                             from "LiteLLM_SpendLogs" s where s.api_key = k
+                             order by coalesce(s.metadata->>'user_api_key_user_id', '') <> '' desc, s."startTime" desc limit 1) x""",
+                        {"k": rest}):
+                _owner_cache[r["k"]] = (now, (r["u"] or "", r["a"] or ""))
+    return {k: _owner_cache[k][1] if k in _owner_cache else ("", "") for k in keys}
+
+
+def _with_person(rows, web):
+    """Adds p (as PERSON would) and alias (the key's alias) to rows grouped by KEY_EU."""
+    own = _owners(sorted({r["k"] for r in rows if r["k"] and r["k"] != web}))
+    for r in rows:
+        uid, alias = own.get(r["k"], ("", ""))
+        r["p"] = logic.person_of(r["k"] == web and bool(web), r["eu"], uid, alias)
+        r["alias"] = alias
+    return rows
+
 
 def _range(period):
     now = dt.datetime.now(dt.timezone.utc)
@@ -102,8 +136,12 @@ def summary(period, model=None):
     cur = _q(sql, {"mf": model, "web": web, "a": start, "b": end})[0]
     before = _q(sql, {"mf": model, "web": web, "a": prev, "b": start})[0]
     cur["prev_n"] = before["n"]
-    persons = _q("""select """ + PERSON + """ p, count(*) n from "LiteLLM_SpendLogs" s
-                    where s."startTime" >= %(a)s and s."startTime" < %(b)s """ + MF + """ group by 1""", {"mf": model, "web": web, "a": start, "b": end})
+    by = {}
+    for r in _with_person(_q("""select """ + KEY_EU + """, count(*) n from "LiteLLM_SpendLogs" s
+                                where s."startTime" >= %(a)s and s."startTime" < %(b)s """ + MF + """ group by 1,2""",
+                             {"mf": model, "web": web, "a": start, "b": end}), web):
+        by[r["p"]] = by.get(r["p"], 0) + r["n"]
+    persons = [{"p": p, "n": n} for p, n in by.items()]
     ids = real_user_ids()
     real = [r for r in persons if logic.is_real_person(r["p"], ids)]
     cur["people"] = len(real)
@@ -148,12 +186,13 @@ def hourly(period, model=None):
 def per_person(period, limit=200, model=None):
     start, end, _ = _range(period)
     web = web_key_hash()
-    rows = _q("""select """ + PERSON + """ p, count(*) n, coalesce(sum(prompt_tokens),0) pin, coalesce(sum(completion_tokens),0) pout,
+    parts = _with_person(_q("""select """ + KEY_EU + """, count(*) n, coalesce(sum(prompt_tokens),0) pin, coalesce(sum(completion_tokens),0) pout,
                    count(*) filter (where s.status='failure') fail,
                    count(*) filter (where s.status='failure' and (""" + ERRMSG + """ ilike any(array['%%rate limit%%','%%parallel%%','%%budget%%','%%429%%']))) limited,
-                   max(s."startTime") last, string_agg(distinct coalesce(s.metadata->>'user_api_key_alias',''), ',') aliases
+                   max(s."startTime") last
                  from "LiteLLM_SpendLogs" s where s."startTime" >= %(a)s and s."startTime" < %(b)s """ + MF + """
-                 group by 1 order by n desc limit %(l)s""", {"mf": model, "web": web, "a": start, "b": end, "l": limit})
+                 group by 1,2""", {"mf": model, "web": web, "a": start, "b": end}), web)
+    rows = logic.merge_people(parts)[:limit]
     em = emails()
     quotas = quota_by_user()
     ids = real_user_ids()
@@ -274,19 +313,21 @@ def by_model(period):
     """Usage per model. Records with an empty name (requests rejected at authentication) are not counted."""
     start, end, _ = _range(period)
     web = web_key_hash()
-    rows = _q("""select s.model_group m, """ + PERSON + """ p, count(*) n, coalesce(sum(prompt_tokens),0) pin,
+    rows = _with_person(_q("""select s.model_group m, """ + KEY_EU + """, count(*) n, coalesce(sum(prompt_tokens),0) pin,
                    coalesce(sum(completion_tokens),0) pout, count(*) filter (where s.status='failure') fail
                  from "LiteLLM_SpendLogs" s where s."startTime" >= %(a)s and s."startTime" < %(b)s and coalesce(s.model_group,'') <> ''
-                 group by 1,2""", {"web": web, "a": start, "b": end})
+                 group by 1,2,3""", {"web": web, "a": start, "b": end}), web)
     ids = real_user_ids()
-    out = {}
+    out, seen = {}, set()
     for r in rows:
         x = out.setdefault(r["m"], {"name": r["m"], "requests": 0, "pin": 0, "pout": 0, "fail": 0, "people": 0})
         x["requests"] += r["n"]
         x["pin"] += int(r["pin"])
         x["pout"] += int(r["pout"])
         x["fail"] += r["fail"]
-        x["people"] += 1 if logic.is_real_person(r["p"], ids) else 0
+        if (r["m"], r["p"]) not in seen and logic.is_real_person(r["p"], ids):
+            seen.add((r["m"], r["p"]))
+            x["people"] += 1
     # keep unknown names that used no tokens (misspelled models) out of the list
     return sorted((x for x in out.values() if x["pin"] + x["pout"] > 0), key=lambda x: -x["requests"])
 
@@ -299,11 +340,15 @@ def report(period):
     weeks = _q("""select date_trunc('week', """ + LOCAL + """)::date w, count(*) n, coalesce(sum(total_tokens),0) tok
                   from "LiteLLM_SpendLogs" s where s."startTime" >= %(a)s - interval '35 days' and s."startTime" < %(b)s
                   group by 1 order by 1""", {"a": start, "b": end})
-    mix_rows = _q("""select s.metadata->>'user_agent' ua, s.metadata->>'user_api_key_alias' alias, count(*) n
-                     from "LiteLLM_SpendLogs" s where s."startTime" >= %(a)s and s."startTime" < %(b)s group by 1,2""",
+    # user agent is only in metadata: jsonb_to_record unpacks it once per request (each ->> would unpack it again)
+    mix_rows = _q("""select x.user_agent ua, s.api_key k, count(*) n
+                     from "LiteLLM_SpendLogs" s cross join lateral jsonb_to_record(s.metadata) x(user_agent text)
+                     where s."startTime" >= %(a)s and s."startTime" < %(b)s group by 1,2""",
                   {"a": start, "b": end})
+    own = _owners(sorted({r["k"] for r in mix_rows if r["k"]}))
     mix = {}
     for r in mix_rows:
+        r["alias"] = own.get(r["k"], ("", ""))[1] or None
         _, cat = logic.classify_tool(r["ua"], r["alias"], settings.web_key_alias)
         mix[cat] = mix.get(cat, 0) + r["n"]
     total = sum(mix.values()) or 1
